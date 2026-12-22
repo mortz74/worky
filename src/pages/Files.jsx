@@ -7,6 +7,7 @@ import { sb } from '../lib/supabase'
 import Avatar from '../components/Avatar'
 import MultiSelect from '../components/MultiSelect'
 import Pagination from '../components/Pagination'
+import FileThumb from '../components/FileThumb'
 
 function AvatarStack({ assignees = [], size = 24 }) {
   if (assignees.length === 0) return <span style={{ color: 'var(--slate-300)', fontSize: 12 }}>—</span>
@@ -49,6 +50,9 @@ function SortIcon({ col, sortCol, sortDir }) {
     : <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" width="11" height="11" style={{ marginLeft: 4, color: 'var(--blue-500)' }}><polyline points="19 12 12 19 5 12"/></svg>
 }
 
+const VIEWS = [['list', '☰ List'], ['small', '▦ Small icons'], ['large', '⊞ Large icons']]
+const VIEW_KEY = 'worky-files-view'
+
 export default function Files() {
   const { user, data, showToast, defaultProjectFor } = useApp()
   const navigate = useNavigate()
@@ -68,6 +72,13 @@ export default function Files() {
   // ── Sort ───────────────────────────────────────────────────
   const [sortCol, setSortCol] = useState('date')
   const [sortDir, setSortDir] = useState('desc')
+
+  // ── View mode (remembered in this browser) ─────────────────
+  const [view, setView] = useState(() => {
+    const saved = localStorage.getItem(VIEW_KEY)
+    return VIEWS.some(([v]) => v === saved) ? saved : 'list'
+  })
+  const changeView = v => { setView(v); localStorage.setItem(VIEW_KEY, v); setMenuOpenId(null) }
 
   // ── Pagination ─────────────────────────────────────────────
   const [page, setPage]         = useState(1)
@@ -193,6 +204,60 @@ export default function Files() {
   const toggleSelect = id => setSelected(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
   const allSelected  = sorted.length > 0 && sorted.every(f => selected.has(f.id))
   const toggleAll    = () => setSelected(allSelected ? new Set() : new Set(sorted.map(f => f.id)))
+
+  const renderMenu = file => (
+    <>
+      <button
+        onClick={() => setMenuOpenId(id => id === file.id ? null : file.id)}
+        style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '4px 6px', color: 'var(--slate-400)', borderRadius: 4 }}
+      >
+        <svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16">
+          <circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>
+        </svg>
+      </button>
+      {menuOpenId === file.id && (
+        <div ref={el => {
+          menuRef.current = el
+          // Flip the menu if it would spill past the left edge of the list
+          const edge = el?.closest('.card')?.getBoundingClientRect().left
+          if (el && el.getBoundingClientRect().left < edge) { el.style.right = 'auto'; el.style.left = '0' }
+        }} style={{
+          position: 'absolute', right: 0, top: '100%', zIndex: 200,
+          background: 'var(--white)', border: '1px solid var(--slate-200)',
+          borderRadius: 8, boxShadow: 'var(--shadow-lg)', minWidth: 170, padding: '4px 0',
+        }}>
+          {[
+            {
+              label: 'Edit', color: 'var(--slate-700)',
+              icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>,
+              onClick: () => openEdit(file),
+            },
+            { label: 'Change Project',  color: 'var(--slate-700)', icon: <span style={{ width: 14, textAlign: 'center' }}>📁</span>, onClick: () => openForFile(file, 'projects') },
+            { label: 'Change Assignee', color: 'var(--slate-700)', icon: <span style={{ width: 14, textAlign: 'center' }}>👤</span>, onClick: () => openForFile(file, 'assignees') },
+            { label: 'Change Context',  color: 'var(--slate-700)', icon: <span style={{ width: 14, textAlign: 'center' }}>🏷️</span>, onClick: () => openForFile(file, 'context') },
+            {
+              label: file.archived ? 'Unarchive' : 'Archive', color: 'var(--slate-700)',
+              icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>,
+              onClick: () => handleToggleArchive(file),
+            },
+            {
+              label: 'Delete', color: 'var(--red-500)',
+              icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4h6v2"/></svg>,
+              onClick: () => { setMenuOpenId(null); setConfirmDeleteId(file.id) },
+            },
+          ].map(item => (
+            <button key={item.label} onClick={item.onClick}
+              style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '8px 14px', background: 'none', border: 'none', cursor: 'pointer', fontSize: 13, color: item.color, textAlign: 'left' }}
+              onMouseEnter={e => e.currentTarget.style.background = 'var(--slate-50)'}
+              onMouseLeave={e => e.currentTarget.style.background = 'none'}
+            >
+              {item.icon}{item.label}
+            </button>
+          ))}
+        </div>
+      )}
+    </>
+  )
 
   const targetIds = bulkTarget || [...selected]
 
@@ -496,6 +561,39 @@ export default function Files() {
           ))}
         </div>
 
+        {/* ── View switcher ── */}
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', marginBottom: 12 }}>
+          {view !== 'list' && sorted.length > 0 && (
+            <>
+              <label style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--slate-500)' }}>
+                <input type="checkbox" checked={allSelected} onChange={toggleAll} /> Select all
+              </label>
+              <select
+                value={`${sortCol}:${sortDir}`}
+                onChange={e => { const [c, d] = e.target.value.split(':'); setSortCol(c); setSortDir(d); setPage(1) }}
+                style={{ padding: '4px 8px', fontSize: 12, border: '1px solid var(--slate-200)', borderRadius: 6, background: 'var(--white)' }}
+              >
+                <option value="date:desc">Newest first</option>
+                <option value="date:asc">Oldest first</option>
+                <option value="name:asc">Name A–Z</option>
+                <option value="name:desc">Name Z–A</option>
+                <option value="project:asc">Project A–Z</option>
+                <option value="project:desc">Project Z–A</option>
+                <option value="assignee:asc">Assignee A–Z</option>
+                <option value="assignee:desc">Assignee Z–A</option>
+              </select>
+            </>
+          )}
+          <div style={{ display: 'flex', gap: 4, marginLeft: 'auto' }}>
+            {VIEWS.map(([v, label]) => (
+              <button key={v} className={`btn btn-sm ${view === v ? 'btn-primary' : 'btn-secondary'}`}
+                aria-pressed={view === v} onClick={() => changeView(v)}>
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
         {/* ── Bulk action bar ── */}
         {selected.size > 0 && (
           <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap', padding: '10px 14px', background: 'var(--blue-50)', borderRadius: 8, marginBottom: 12, fontSize: 13 }}>
@@ -507,13 +605,62 @@ export default function Files() {
           </div>
         )}
 
-        {/* ── Table ── */}
-        <div className="card" style={{ overflowX: 'auto' }}>
+        {/* ── Table / icons ── */}
+        <div className="card" style={{ overflowX: view === 'list' ? 'auto' : 'visible' }}>
           {loading ? (
             <div style={{ textAlign: 'center', padding: '40px', color: 'var(--slate-400)', fontSize: 13 }}>Loading…</div>
           ) : sorted.length === 0 ? (
             <div style={{ textAlign: 'center', padding: '40px', color: 'var(--slate-400)', fontSize: 13 }}>
               {files.length === 0 ? 'No files yet.' : 'No files match your filters.'}
+            </div>
+          ) : view !== 'list' ? (
+            <div style={{
+              display: 'grid', gap: view === 'large' ? 16 : 10, padding: 14,
+              gridTemplateColumns: `repeat(auto-fill, minmax(${view === 'large' ? 220 : 130}px, 1fr))`,
+            }}>
+              {paginated.map(file => {
+                const large = view === 'large'
+                const thumb = <FileThumb key={file.link} file={file} projects={data.projects} height={large ? 140 : 72} />
+                return (
+                  <div key={file.id} style={{
+                    minWidth: 0, padding: 8, borderRadius: 10, position: 'relative',
+                    border: `1px solid ${selected.has(file.id) ? 'var(--blue-400)' : 'var(--slate-200)'}`,
+                    background: selected.has(file.id) ? 'var(--blue-50)' : 'var(--white)',
+                    opacity: file.archived ? 0.6 : 1,
+                  }}>
+                    <input type="checkbox" checked={selected.has(file.id)} onChange={() => toggleSelect(file.id)}
+                      aria-label={`Select ${file.name}`}
+                      style={{ position: 'absolute', top: 14, left: 14, zIndex: 1 }} />
+                    {file.link
+                      ? <a href={file.link} target="_blank" rel="noopener noreferrer" tabIndex={-1} style={{ display: 'block' }}>{thumb}</a>
+                      : thumb}
+                    <div style={{ display: 'flex', alignItems: 'flex-start', gap: 4, marginTop: 8 }}>
+                      <div title={file.name} style={{
+                        flex: 1, minWidth: 0, fontWeight: 600, fontSize: large ? 13 : 12, overflow: 'hidden', wordBreak: 'break-word',
+                        display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical',
+                      }}>
+                        {file.link
+                          ? <a href={file.link} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--blue-600)', textDecoration: 'none' }}>{file.name}</a>
+                          : file.name}
+                      </div>
+                      <div style={{ position: 'relative' }}>{renderMenu(file)}</div>
+                    </div>
+                    {large && (
+                      <>
+                        {file.description && (
+                          <div title={file.description} style={{ fontSize: 12, color: 'var(--slate-500)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {file.description}
+                          </div>
+                        )}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 6, minHeight: 24 }}>
+                          <span style={{ fontSize: 11, color: 'var(--slate-400)' }}>{fmt(file.createdAt)}</span>
+                          {file.assignees.length > 0 && <AvatarStack assignees={file.assignees} size={22} />}
+                        </div>
+                      </>
+                    )}
+                  </div>
+                )
+              })}
             </div>
           ) : (
             <table className="task-table">
@@ -633,50 +780,7 @@ export default function Files() {
 
                     {/* 3-dot menu */}
                     <td style={{ position: 'relative', textAlign: 'right' }} onClick={e => e.stopPropagation()}>
-                      <button
-                        onClick={() => setMenuOpenId(id => id === file.id ? null : file.id)}
-                        style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '4px 6px', color: 'var(--slate-400)', borderRadius: 4 }}
-                      >
-                        <svg viewBox="0 0 24 24" fill="currentColor" width="16" height="16">
-                          <circle cx="5" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/>
-                        </svg>
-                      </button>
-                      {menuOpenId === file.id && (
-                        <div ref={menuRef} style={{
-                          position: 'absolute', right: 0, top: '100%', zIndex: 200,
-                          background: 'var(--white)', border: '1px solid var(--slate-200)',
-                          borderRadius: 8, boxShadow: 'var(--shadow-lg)', minWidth: 170, padding: '4px 0',
-                        }}>
-                          {[
-                            {
-                              label: 'Edit', color: 'var(--slate-700)',
-                              icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14"><path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/></svg>,
-                              onClick: () => openEdit(file),
-                            },
-                            { label: 'Change Project',  color: 'var(--slate-700)', icon: <span style={{ width: 14, textAlign: 'center' }}>📁</span>, onClick: () => openForFile(file, 'projects') },
-                            { label: 'Change Assignee', color: 'var(--slate-700)', icon: <span style={{ width: 14, textAlign: 'center' }}>👤</span>, onClick: () => openForFile(file, 'assignees') },
-                            { label: 'Change Context',  color: 'var(--slate-700)', icon: <span style={{ width: 14, textAlign: 'center' }}>🏷️</span>, onClick: () => openForFile(file, 'context') },
-                            {
-                              label: file.archived ? 'Unarchive' : 'Archive', color: 'var(--slate-700)',
-                              icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14"><polyline points="21 8 21 21 3 21 3 8"/><rect x="1" y="3" width="22" height="5"/><line x1="10" y1="12" x2="14" y2="12"/></svg>,
-                              onClick: () => handleToggleArchive(file),
-                            },
-                            {
-                              label: 'Delete', color: 'var(--red-500)',
-                              icon: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" width="14" height="14"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14H6L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4h6v2"/></svg>,
-                              onClick: () => { setMenuOpenId(null); setConfirmDeleteId(file.id) },
-                            },
-                          ].map(item => (
-                            <button key={item.label} onClick={item.onClick}
-                              style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '8px 14px', background: 'none', border: 'none', cursor: 'pointer', fontSize: 13, color: item.color, textAlign: 'left' }}
-                              onMouseEnter={e => e.currentTarget.style.background = 'var(--slate-50)'}
-                              onMouseLeave={e => e.currentTarget.style.background = 'none'}
-                            >
-                              {item.icon}{item.label}
-                            </button>
-                          ))}
-                        </div>
-                      )}
+                      {renderMenu(file)}
                     </td>
                   </tr>
                 ))}
